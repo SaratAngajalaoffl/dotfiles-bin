@@ -21,7 +21,8 @@ Part of the [dotfiles-arch](https://github.com/SaratAngajalaoffl/dotfiles-arch) 
   uses the submodule's repo. Driven by nvim's agent popup.
 - `agent-guard` — the "edits only in worktrees" rule, shared by the Claude Code
   `PreToolUse` hook and pi's `worktree-guard` extension. Blocks writes to a main
-  checkout and history-changing git commands there; `AGENT_ALLOW_MAIN=1` disables it.
+  checkout and history-changing git commands there, plus any `git push` to main/master
+  (worktrees included); `AGENT_ALLOW_MAIN=1` disables it.
 
 ## Setup
 

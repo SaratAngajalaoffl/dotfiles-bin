@@ -12,7 +12,8 @@ extension):
 
 Bash can't be fully policed by a hook; this blocks git commands that change
 history or the checkout (commit, merge, reset, ...) when they would run in a
-main checkout. The OS sandboxes (pi's bubblewrap, Claude's sandbox) are what
+main checkout, and any `git push` that would update main or master (from
+anywhere, worktrees included). The OS sandboxes (pi's bubblewrap, Claude's sandbox) are what
 pin shell writes to the cwd.
 
 Agents' own state dirs (~/.claude, ~/.pi) are always writable, even though
@@ -140,13 +141,54 @@ def git_targets(command, cwd):
             else:
                 i += 1
         if i < len(toks):
-            yield d, toks[i]
+            yield d, toks[i], toks[i + 1:]
+
+
+PROTECTED_BRANCHES = {"main", "master"}
+PUSH_VALUE_FLAGS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+
+
+def push_to_protected(args, d):
+    """Return the protected branch a `git push <args>` run in d would update, if any."""
+    positional, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--all", "--mirror", "--branches"):
+            return "every branch (" + a + ")"
+        if a in PUSH_VALUE_FLAGS:
+            i += 2
+            continue
+        if not a.startswith("-"):
+            positional.append(a)
+        i += 1
+    current = git(d, "branch", "--show-current") or ""
+    refspecs = positional[1:]  # positional[0] is the remote
+    if not refspecs:  # plain `git push [remote]` pushes the current branch
+        return current if current in PROTECTED_BRANCHES else None
+    for spec in refspecs:
+        spec = spec.lstrip("+")
+        src, _, dst = spec.partition(":")
+        dst = dst or src
+        if dst == "HEAD":
+            dst = current
+        dst = dst.removeprefix("refs/heads/")
+        if dst in PROTECTED_BRANCHES:
+            return dst
+    return None
 
 
 def check_bash(command, cwd, hint):
     if os.environ.get("AGENT_ALLOW_MAIN") == "1":
         return None
-    for d, sub in git_targets(command, cwd):
+    for d, sub, args in git_targets(command, cwd):
+        if sub == "push":
+            branch = push_to_protected(args, os.path.realpath(d))
+            if branch:
+                return (
+                    f"`git push` to {branch} is blocked: agents push only their own "
+                    "branches; the user merges into main."
+                )
+            continue
         if sub not in GIT_MUTATING:
             continue
         kind, top = classify(os.path.realpath(d))
